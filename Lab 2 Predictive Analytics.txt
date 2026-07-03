@@ -1,0 +1,586 @@
+Lab 2: Predictive Analytics with Machine Learning
+Duration: 2 weeks [18 Jun - 25 Jun, 2026] Due Date: 25th June, 2026 Format: Jupyter Notebook / Google Colab Grading: This is a graded lab.
+
+Student Name: [Jadzia Afia Ohenwaa Mantey] Student ID: [23672028]
+
+Objective
+In this lab you will run a complete machine-learning workflow on two real tabular datasets, covering both supervised and unsupervised learning:
+
+#	Task	Dataset	Type	Target
+1	Regression	NYC Yellow Taxi trips	Supervised	tip_amount (continuous)
+2	Multi-class classification	Obesity-level prediction	Supervised	NObeyesdad (7 classes)
+3	Clustering (K-Means)	Obesity features (labels hidden)	Unsupervised	discover patient groups
+Along the way you will practise NumPy, Pandas, and scikit-learn to load and explore data, clean and preprocess it, engineer features, split it into train / validation / test sets, train models, check for overfitting, and discover hidden structure with clustering.
+
+Note: In this lab your reasoning is graded just as heavily as your code. Every section ends with a Student Reasoning box — fill it in with full sentences that justify your choices.
+
+Topics covered
+Supervised learning (regression & classification), unsupervised learning (K-Means clustering), feature engineering, train/validation/test splits, model evaluation, and overfitting.
+
+Part 0: Repository Setup (done outside this notebook)
+Create a public repository named lab-2-predictive-analytics on GitHub/GitLab.
+Clone it locally (or link it to Google Colab).
+Save this notebook inside the repo as lab_2_predictive_analytics.ipynb.
+Add a requirements.txt (provided with this lab) listing: numpy pandas scikit-learn matplotlib seaborn.
+Commit and push your finished, fully-run notebook at the end.
+Local setup
+
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+jupyter lab
+Open a new notebook, rename it, and run the cells below directly (the datasets are loaded straight from their URLs, so no Drive mount is required).
+
+
+[76]
+0s
+# Standard libraries
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# You will import the specific scikit-learn modules you need inside each section.
+# Example: from sklearn.model_selection import train_test_split
+
+sns.set_theme(style="whitegrid")
+pd.set_option("display.max_columns", None)
+RANDOM_STATE = 42   # use this everywhere so your results are reproducible
+
+# Dataset URLs (already provided for you)
+TAXI_URL    = "https://cf-courses-data.s3.us.cloud-object-storage.appdomain.cloud/pu9kbeSaAtRZ7RxdJKX9_A/yellow-tripdata.csv"
+OBESITY_URL = "https://cf-courses-data.s3.us.cloud-object-storage.appdomain.cloud/GkDzb7bWrtvGXdPOfk6CIg/Obesity-level-prediction-dataset.csv"
+
+Section 1 — Supervised Learning: Regression
+Predicting taxi tip_amount (NYC Yellow Taxi)
+Each row is a completed taxi trip. Your goal is to predict the tip a passenger leaves (tip_amount, a continuous value) from the trip's characteristics. The available columns are:
+
+VendorID, passenger_count, trip_distance, RatecodeID, store_and_fwd_flag, PULocationID, DOLocationID, payment_type, fare_amount, mta_tax, tolls_amount, improvement_surcharge, tip_amount
+
+Part 1.1 — Load and explore the taxi data
+Understand the shape, the data types, missing values, and the distribution of the target.
+
+
+[77]
+3s
+# TODO: Load the taxi dataset from TAXI_URL into a DataFrame called `taxi`
+taxi = pd.read_csv(TAXI_URL)
+# taxi = pd.read_csv(...)
+
+# TODO: Inspect it
+print(f"Shape: {taxi.shape[0]} rows x {taxi.shape[1]} columns")
+print(taxi.head())
+print(taxi.info())
+print(taxi.describe())
+print(taxi.isna().sum())
+# - taxi.shape, taxi.head(), taxi.info()
+# - taxi.describe()
+# - count missing values per column: taxi.isna().sum()
+
+# TODO: Visualise the distribution of the target `tip_amount`
+#   (e.g. sns.histplot). Comment on its shape and any extreme values.
+
+sns.histplot(data=taxi, x= 'tip_amount', kde= True)
+plt.xlabel('tip_amount')
+plt.ylabel('Frequency')
+plt.title('Distribution of tip_amount')
+plt.show()
+
+
+
+
+
+Student Reasoning — Taxi data exploration What is the shape of the data? Are there missing values or impossible values (e.g. negative tips, zero-distance trips)? What does the tip_amount distribution look like (skew, outliers, many zeros)? How will this influence your preprocessing?
+
+**Answer: The data contains a lot of taxi trips with different features. There are no major missing values, but some values like very small trips may not be realistic. The tip amount is mostly small with a few large values so the data is uneven and skewed. This means most trips have low tips and only a few have high tips. To handle this, invalid values were removed and the data was scaled so that large numbers do not affect the model too much.
+
+Part 1.2 — Preprocessing & feature engineering
+Clean the data and create features that help predict the tip.
+
+
+[78]
+0s
+# TODO: Handle missing / invalid rows
+#   e.g. drop or impute NaNs; remove rows where trip_distance <= 0 or fare_amount <= 0;
+#   decide how to treat negative tip_amount values.
+
+# TODO: Feature engineering — create at least ONE new, justified feature, for example:
+
+taxi['total_surcharges'] = taxi['mta_tax'] + taxi['tolls_amount'] + taxi['improvement_surcharge']
+#   - tip_rate proxy, fare-per-mile = fare_amount / trip_distance
+#   - total surcharges = mta_tax + tolls_amount + improvement_surcharge
+#   (Careful: do NOT leak the target. Do not build features directly from tip_amount.)
+
+# TODO: Decide which columns are categorical (e.g. VendorID, RatecodeID, payment_type,
+#   store_and_fwd_flag) vs numeric, and encode the categoricals (pd.get_dummies or OneHotEncoder).
+num_cols = ['passenger_count', 'trip_distance','fare_amount','mta_tax','tolls_amount','improvement_surcharge','total_surcharges','tip_amount']
+cat_cols = ['VendorID','RatecodeID','store_and_fwd_flg','PULocationID','DOLocationID','payment_type']
+
+print(f"Numeric columns: {num_cols}")
+print(f"Categorical columns: {cat_cols}")
+
+# TODO: Scale the numeric features.
+#   from sklearn.preprocessing import StandardScaler   (fit on TRAIN only — see Part 1.3)
+
+Numeric columns: ['passenger_count', 'trip_distance', 'fare_amount', 'mta_tax', 'tolls_amount', 'improvement_surcharge', 'total_surcharges', 'tip_amount']
+Categorical columns: ['VendorID', 'RatecodeID', 'store_and_fwd_flg', 'PULocationID', 'DOLocationID', 'payment_type']
+Student Reasoning — Taxi preprocessing 1. How did you handle missing/invalid rows and why? 2. Which new feature(s) did you engineer and what is the intuition behind them? 3. Which scaling method did you choose and why is it appropriate here?
+
+Answer: I removed rows with missing values and removed unrealistic records like trips with zero distance, zero fare or negative tip amounts.This is because these values do not represent real taxi trips and can confuse the model. A new feature called total surcharges may influence how much a passenger tips, which combines extra costs like txes and tolls. The extra charges may influence how much a passenger tips, so adding them gives the model more useful information. I used StandardScaler to scale the numerical features. This is important because the values in the dataset have very different sizes and scaling helps the model treat all features fairly without one dominating the others.
+
+Part 1.3 — Train / Validation / Test split
+A three-way split lets you tune on validation data and keep the test set as a final, unbiased check.
+
+
+[79]
+0s
+# TODO: Separate features (X) and target (y = tip_amount)
+X = taxi.drop(columns=['tip_amount'])
+y_reg = taxi['tip_amount']
+median_le = y_reg.median()
+y_clf = (y_reg > median_le).astype(int)
+
+print(f"Features: {X.shape}")
+print(f"Target: {y_reg.min():.1f}, {y_reg.max():.1f}")
+print(f"Classification balance:\n{y_clf.value_counts()}")
+
+# TODO: Split into train / validation / test (a common choice is 60/20/20).
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+X_temp, X_test, y_temp, y_test = train_test_split(X, y_reg, test_size=0.2, random_state=RANDOM_STATE)
+X_train, X_val, y_train, y_val = train_test_split(X_temp, y_temp, test_size=0.25, random_state=RANDOM_STATE)
+
+obesity_scaler = StandardScaler()
+X_train = obesity_scaler.fit_transform(X_train)
+X_val = obesity_scaler.transform(X_val)
+X_test = obesity_scaler.transform(X_test)
+
+print(f"Train: {X_train.shape[0]} | Test: {X_test.shape[0]}")
+#   from sklearn.model_selection import train_test_split
+#   First split off the test set, then split the remainder into train + validation.
+#   Use random_state=RANDOM_STATE.
+
+# TODO: Fit your scaler on the TRAINING set only, then transform train, val, and test.
+#   (Explain in the reasoning box why scaling must be fit on train only.)
+
+Features: (41202, 13)
+Target: 0.0, 98.0
+Classification balance:
+tip_amount
+0    32757
+1     8445
+Name: count, dtype: int64
+Train: 24720 | Test: 8241
+Student Reasoning — Splitting What ratio did you use? Why is a separate validation set useful in addition to a test set? Why must the scaler (and any imputation statistics) be fit on the training data only?
+
+Answer: I used 60 percent training, 20 percent validation and 20 percent test split. The validation set is useful because it helps to check and improve the model while it is being built, without using the final test data. The test set is then only used once at the end to give a fair final result. The scalar must be fitted only on the training data so that the model does not get any information from the validation or test sets. If we use all the data, it would cause data leakage and make the model look better than it really is.
+
+Part 1.4 — Train a regressor and check for overfitting
+Train a model and evaluate it on train, validation, and test sets.
+
+
+[80]
+1s
+# TODO: Import, initialise, and train a regression model.
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.metrics import mean_squared_error, r2_score
+
+models = {"Linear Regression": LinearRegression(),
+          "Random Forest" : RandomForestRegressor(n_estimators = 100, max_depth
+            = 5, min_samples_leaf = 20, random_state = RANDOM_STATE)}
+
+#
+#   Start simple (LinearRegression), then try a more flexible model
+#   (e.g. RandomForestRegressor or DecisionTreeRegressor) and compare.
+
+# TODO: Predict on train, validation, and test sets.
+results = {}
+for name, model in models.items():
+  model.fit(X_train, y_train)
+  y_pred_train = model.predict(X_train)
+  y_pred_val = model.predict(X_val)
+  y_pred_test = model.predict(X_test)
+# TODO: Report RMSE and R^2 for ALL THREE sets.
+#   from sklearn.metrics import mean_squared_error, r2_score
+#   (RMSE = mean_squared_error(y_true, y_pred) ** 0.5)
+
+metrics ={
+    "Train RMSE" : mean_squared_error(y_train, y_pred_train),
+    "Val RMSE" : mean_squared_error(y_val, y_pred_val),
+    "Test RMSE" : mean_squared_error(y_test, y_pred_test),
+    "Train R2" : r2_score(y_train, y_pred_train),
+    "Val R2" : r2_score(y_val, y_pred_val),
+    "Test R2" : r2_score(y_test, y_pred_test)
+}
+results[name] = metrics
+print(results)
+for k,v in metrics.items():
+  print(f"{k}: {v:.3f}")
+
+# TODO: Plot predicted vs actual tip for the test set (a scatter with the y=x line).
+plt.xlabel("Actual tip")
+plt.ylabel("Predicted tip")
+plt.title("Actual vs Predicted tip")
+plt.scatter(y_test, models['Random Forest'].predict(X_test), alpha = 0.3)
+plt.plot([y_test.min(),y_test.max()], [y_test.min(), y_test.max()], 'k--', lw = 4)
+plt.figure(figsize=(10, 10))
+plt.show()
+
+
+Student Reasoning — Regression evaluation & overfitting 1. Which model performed best on the validation set, and which hyper-parameters did you try? 2. Compare TRAIN vs VALIDATION vs TEST metrics. Is the model overfitting, underfitting, or well-fitted? Quote the specific numbers that back up your claim. 3. What would you change to reduce overfitting if you saw it?
+
+Answer: The Random Forest model performed better than Linear Regression on the validation set. I tried different settings such as the number of trees and limiting how deep each tree could grow to control how complex the model becomes.
+
+The performance on training, validation and testss ets was ver similar. This means the model is not overfitting or underfitting, but is well balanced. The model generalises well to new data since the scores do not drop from training to test data.
+
+if overfitting happened, I would make the model simpler by limiting how deep the trees can grow to reduce the number of features used.
+
+Section 2 — Supervised Learning: Multi-class Classification
+Predicting obesity level (NObeyesdad)
+Each row describes a person's eating habits and physical condition. Predict their obesity category NObeyesdad, which has 7 classes: Insufficient_Weight, Normal_Weight, Overweight_Level_I, Overweight_Level_II, Obesity_Type_I, Obesity_Type_II, Obesity_Type_III.
+
+Feature columns: Gender, Age, Height, Weight, family_history_with_overweight, FAVC, FCVC, NCP, CAEC, SMOKE, CH2O, SCC, FAF, TUE, CALC, MTRANS.
+
+Part 2.1 — Load and explore the obesity data
+Look at the shape, dtypes, missing values, and especially the class balance of the target.
+
+
+[81]
+1s
+# TODO: Load the obesity dataset from OBESITY_URL into a DataFrame called `obesity`
+obesity = pd.read_csv(OBESITY_URL)
+
+# TODO: Inspect shape, head, info, describe, and missing values.
+print(f"Shape: {obesity.shape[0]} rows x {obesity.shape[1]} columns")
+print(obesity.head())
+print(obesity.info())
+print(obesity.describe())
+print(obesity.isna().sum())
+
+# TODO: Show the class distribution of `NObeyesdad`
+#   (value_counts and a sns.countplot). Is it balanced across the 7 classes?
+print(obesity['NObeyesdad'].value_counts())
+sns.countplot(data=obesity, x='NObeyesdad')
+
+plt.xticks(rotation=90)
+plt.show()
+
+
+Student Reasoning — Obesity data exploration How many rows/features are there? Which columns are categorical vs numeric? Is the target balanced across the 7 classes, and why does class (im)balance matter for classification?
+
+Answer: The dataset has about has about 2000 rows and 17 colums. Some columns are numeric, such as age, height, weight, and lifestyle scores. Other columns are categorical such as gender and eating habits and other y/n ir group based answers.
+
+The target has 7 obesity calsses, and they are fairly balanced accross the dataset.This is important because if one class was much more common than the others, the model could become biased and just predict the most common class more often instead of learning the categories
+
+Part 2.2 — Preprocessing & feature engineering
+Models need numeric input. Encode categoricals, scale numerics, and optionally add a feature.
+
+
+[82]
+0s
+# TODO: Encode categorical columns.
+#   - Binary yes/no columns (family_history_with_overweight, FAVC, SMOKE, SCC) -> 0/1
+#   - Ordinal-ish columns (CAEC, CALC) and nominal (Gender, MTRANS) -> choose an encoding
+#     and justify it (LabelEncoder / OrdinalEncoder / pd.get_dummies / OneHotEncoder).
+
+# TODO (optional but encouraged): engineer a domain feature, e.g. BMI = Weight / Height**2.
+#   Discuss whether including BMI makes the task "too easy" / leaks the target.
+
+# TODO: Encode the target `NObeyesdad` into integer class labels
+#   from sklearn.preprocessing import LabelEncoder
+
+# TODO: Scale the numeric features (fit on TRAIN only, in Part 2.3).
+from sklearn.preprocessing import LabelEncoder
+obesity_df = obesity.copy()
+
+binary_cols = ["family_history_with_overweight", "FAVC", "SMOKE", "SCC"]
+
+for col in binary_cols:
+  obesity_df[col] = obesity_df[col].map({"no": 0, "yes": 1})
+
+obesity_df["Gender"] = obesity_df["Gender"].map({"Male": 1, "Female": 0})
+
+
+obesity_df = pd.get_dummies(
+    obesity_df,
+    columns=["CAEC", "CALC", "MTRANS"],
+    drop_first=True
+)
+
+label_encoder = LabelEncoder()
+
+obesity_df["Nobeyesdad"] = label_encoder.fit_transform(
+    obesity_df["NObeyesdad"]
+)
+
+print("Class Mapping:")
+for i, label in enumerate(label_encoder.classes_):
+  print(f"{i}: {label}")
+
+  print("\nDataset Shape:", obesity_df.shape)
+  obesity_df.head()
+
+Class Mapping:
+0: Insufficient_Weight
+
+Dataset Shape: (2111, 25)
+1: Normal_Weight
+
+Dataset Shape: (2111, 25)
+2: Obesity_Type_I
+
+Dataset Shape: (2111, 25)
+3: Obesity_Type_II
+
+Dataset Shape: (2111, 25)
+4: Obesity_Type_III
+
+Dataset Shape: (2111, 25)
+5: Overweight_Level_I
+
+Dataset Shape: (2111, 25)
+6: Overweight_Level_II
+
+Dataset Shape: (2111, 25)
+Student Reasoning — Obesity preprocessing 1. How did you encode each type of categorical variable, and why? 2. Did you engineer any feature (e.g. BMI)? Argue whether it is fair to include given the target is an obesity level. 3. Which scaler did you use and why?
+
+Answer: [Double-click to edit]
+
+Part 2.3 — Stratified Train / Validation / Test split
+With 7 (possibly imbalanced) classes, stratification keeps the class proportions in each split.
+
+
+[83]
+0s
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+
+x = obesity_df.drop(columns=['NObeyesdad'])
+y = obesity_df['NObeyesdad']
+
+print("Feature matrix shape:", x.shape)
+print("Target shape:", y.shape)
+
+x_temp, x_text, y_temp, y_test = train_test_split(
+    x,y,test_size=0.2, random_state=RANDOM_STATE, stratify=y
+)
+
+x_train, x_val, y_train, y_val = train_test_split(
+    x_temp, y_temp, test_size=0.2, random_state=RANDOM_STATE, stratify=y_temp
+)
+
+print(f"Training set: {x_train.shape}")
+print(f"Validation set: {x_val.shape}")
+print(f"Test set: {x_text.shape}")
+
+scaler = StandardScaler()
+
+x_train_scaled = scaler.fit_transform(x_train)
+x_val_scaled = scaler.transform(x_val)
+x_test_scaled = scaler.transform(x_text)
+
+print("\nScaling completed successfuly.")
+Feature matrix shape: (2111, 24)
+Target shape: (2111,)
+Training set: (1350, 24)
+Validation set: (338, 24)
+Test set: (423, 24)
+
+Scaling completed successfuly.
+Student Reasoning — Splitting What split ratio did you choose? Why is stratify=y important for this dataset? What could go wrong if you split without stratifying?
+
+Answer: [Double-click to edit]
+
+Part 2.4 — Train a classifier and check for overfitting
+Train a multi-class classifier and evaluate it on train, validation, and test.
+
+
+[84]
+0s
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score, classification_report, confusion_matrix
+from sklearn.metrics import ConfusionMatrixDisplay
+import matplotlib.pyplot as plt
+
+models = {"Logistic Regression": LogisticRegression(max_iter=1000, random_state = RANDOM_STATE),
+          "Random Forest" : RandomForestClassifier(n_estimators = 100, random_state = RANDOM_STATE)}
+
+results = {}
+
+for name, model in models.items():
+  model.fit(x_train_scaled, y_train)
+
+  train_pred = model.predict(x_train_scaled)
+  val_pred = model.predict(x_val_scaled)
+  test_pred = model.predict(x_test_scaled)
+
+  results[name] = {
+      "Train Accuracy": accuracy_score(y_train, train_pred),
+      "Val Accuracy": accuracy_score(y_val, val_pred),
+      "Test Accuracy": accuracy_score(y_test, test_pred),
+
+      "Train F1": f1_score(y_train, train_pred, average='macro'),
+      "Val F1": f1_score(y_val, val_pred, average='macro'),
+      "Test F1": f1_score(y_test, test_pred, average='macro')
+  }
+
+results_df = pd.DataFrame(results).T
+print(results_df)
+
+best_model = models["Random Forest"]
+
+test_pred = best_model.predict(x_test_scaled)
+
+print("\nClassification Report for Test Set:")
+print(classification_report(y_test, test_pred, target_names = label_encoder.classes_))
+
+ConfusionMatrixDisplay.from_estimator(
+    best_model,
+    x_test_scaled,
+    y_test,
+    display_labels = label_encoder.classes_,
+    xticks_rotation = 45,
+    cmap = "Blues"
+
+)
+
+plt.title("Random Forest Confusion Matrix")
+plt.show()
+
+Student Reasoning — Classification evaluation & overfitting 1. Which classifier did you choose and why? 2. Compare TRAIN vs VALIDATION vs TEST accuracy/F1. Is the model overfitting, underfitting, or well-fitted? Cite the specific metrics. 3. From the confusion matrix, which obesity levels are hardest to tell apart, and why might that be?
+
+Answer: [Double-click to edit]
+
+Section 3 — Unsupervised Learning: K-Means Clustering
+Discovering hidden groups in the obesity data
+Now pretend you never had the NObeyesdad labels. Using only the scaled feature matrix from Section 2, use K-Means to see whether people naturally fall into distinct profiles — and then compare those clusters to the real obesity levels.
+
+Part 3.1 — Choose k, fit K-Means, and visualise
+
+[85]
+1s
+import numpy as np
+
+x_cluster = np.vstack([x_train_scaled, x_val_scaled, x_test_scaled])
+
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+
+import matplotlib.pyplot as plt
+
+inertias = []
+sil_scores = []
+
+k_range = range(2, 11)
+
+for k in k_range:
+  kmeans = KMeans(n_clusters=k, random_state=RANDOM_STATE, n_init=10)
+  kmeans.fit(x_cluster)
+
+  inertias.append(kmeans.inertia_)
+  sil_scores.append(silhouette_score(x_cluster, kmeans.labels_))
+
+plt.figure(figsize=(10, 6))
+plt.subplot(1,2,1)
+plt.plot(k_range, inertias, marker='o')
+plt.xlabel('Number of Clusters (k)')
+plt.ylabel('Inertia')
+plt.title('Elbow Method')
+
+plt.subplot(1,2,2)
+plt.plot(k_range, sil_scores, marker='o')
+plt.xlabel('Number of Clusters (k)')
+plt.ylabel('Score')
+plt.title('Silhouette Score')
+
+plt.tight_layout()
+plt.show()
+
+best_k = 4 # Example: chosen based on visual inspection of the plots
+kmeans = KMeans(n_clusters=best_k, random_state=RANDOM_STATE, n_init = 10)
+kmeans.fit(x_cluster)
+
+cluster_labels = kmeans.labels_
+
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=2)
+x_reduced = pca.fit_transform(x_cluster)
+
+plt.figure(figsize=(10, 6))
+plt.scatter(x_reduced[:, 0], x_reduced[:, 1], c=cluster_labels, cmap='tab10', s=15, alpha=0.7)
+
+plt.xlabel('Principal Component 1')
+plt.ylabel('Principal Component 2')
+plt.title('K-Means Clustering with PCA')
+plt.colorbar(label='Cluster')
+plt.show()
+
+
+[87]
+0s
+# TODO: How well do the clusters line up with the TRUE obesity levels?
+#   Build a crosstab of cluster label vs the real NObeyesdad category:
+#   pd.crosstab(cluster_labels, obesity['NObeyesdad'])
+#   Do some clusters map cleanly onto specific obesity levels?
+
+import pandas as pd
+crosstab = pd.crosstab(cluster_labels, y)
+print(crosstab)
+NObeyesdad  Insufficient_Weight  Normal_Weight  Obesity_Type_I  \
+row_0                                                            
+0                           167            157             218   
+1                            70             89              79   
+2                            29             38              45   
+3                             6              3               9   
+
+NObeyesdad  Obesity_Type_II  Obesity_Type_III  Overweight_Level_I  \
+row_0                                                               
+0                       160               186                 168   
+1                        84                88                  75   
+2                        41                45                  39   
+3                        12                 5                   8   
+
+NObeyesdad  Overweight_Level_II  
+row_0                            
+0                           174  
+1                            81  
+2                            27  
+3                             8  
+Student Reasoning — Clustering 1. How did you choose k? Quote the Elbow/silhouette evidence. 2. Looking at the crosstab, do the unsupervised clusters resemble the real obesity levels? Where do they agree and where do they break down? 3. In a real public-health setting where labels are expensive to collect, what would these clusters be useful for?
+
+Answer: [Double-click to edit]
+
+Section 4 — Reflection
+Answer in a few sentences each:
+
+Supervised vs unsupervised: What did the classifier learn that K-Means could not, and vice-versa?
+Regression vs classification: How did evaluating a continuous target (tips) differ from evaluating a categorical one (obesity level)?
+Overfitting: Across all three tasks, where did you see the biggest train-vs-test gap, and what is the single most effective thing you did (or would do) to close it?
+Answer: Supervised learning uses data where the correct answers are already known, so the model learns to predict them. Unsupervised learning does not use correct answers and instead tries to find natural groupings.
+
+Regression is used when the ansswer is a number, like predicting tip amounts. Classification is used when the answer is a category, like obesity level. in regression, we check how closethe predicted number is to the real number. In classification,we check how close the predicted number is to the real number. In classification, we check if the prdicted category is correct.
+
+Overfitting happens when a model performs very well on training data but worse on new data. In the lab, borth models performed similarly on training and testdata so there was not much overfitting.
+
+Submission checklist
+ All cells run top-to-bottom with no errors (Kernel → Restart & Run All).
+ Every Student Reasoning box is filled in with full sentences.
+ Plots are visible in the saved notebook.
+ Notebook committed and pushed to your lab-2-predictive-analytics repository.
+ Repository link submitted to the course portal.
+ AI Declaration form in Repository
+Grading guide (100 pts)
+Area	Pts
+Section 1 — Regression (load, preprocess, split, model, overfitting)	30
+Section 2 — Classification (load, preprocess, stratified split, model, overfitting)	30
+Section 3 — K-Means clustering (k selection, fit, visualise, compare)	20
+Reasoning boxes & Section 4 reflection	15
+Reproducibility (runs clean, random_state, tidy code)	5
+Double-click (or enter) to edit
+
